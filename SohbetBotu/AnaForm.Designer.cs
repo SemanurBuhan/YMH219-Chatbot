@@ -44,6 +44,7 @@ namespace SohbetBotu
             this.kartDers = new SohbetBotu.Kontroller.RolKarti();
             this.kartKod = new SohbetBotu.Kontroller.RolKarti();
             this.kartIngilizce = new SohbetBotu.Kontroller.RolKarti();
+            this.sohbetAkisi = new SohbetBotu.Kontroller.SohbetAkisi();
             this.pnlSag.SuspendLayout();
             this.pnlAna.SuspendLayout();
             this.pnlKenar.SuspendLayout();
@@ -74,6 +75,7 @@ namespace SohbetBotu
             this.pnlAna.Controls.Add(this.kartDers);
             this.pnlAna.Controls.Add(this.kartKod);
             this.pnlAna.Controls.Add(this.kartIngilizce);
+            this.pnlAna.Controls.Add(this.sohbetAkisi);
             this.pnlKenar.BackColor = System.Drawing.Color.FromArgb(0, 0, 0);
             this.pnlKenar.Dock = System.Windows.Forms.DockStyle.Left;
             this.pnlKenar.Location = new System.Drawing.Point(0, 0);
@@ -307,6 +309,11 @@ namespace SohbetBotu
             this.kartIngilizce.Size = new System.Drawing.Size(268, 124);
             this.kartIngilizce.TabIndex = 11;
             this.kartIngilizce.Text = "İngilizce Pratik";
+            this.sohbetAkisi.Location = new System.Drawing.Point(0, 56);
+            this.sohbetAkisi.Name = "sohbetAkisi";
+            this.sohbetAkisi.Size = new System.Drawing.Size(968, 520);
+            this.sohbetAkisi.TabIndex = 12;
+            this.sohbetAkisi.Visible = false;
             this.AutoScaleDimensions = new System.Drawing.SizeF(96F, 96F);
             this.AutoScaleMode = System.Windows.Forms.AutoScaleMode.Dpi;
             this.BackColor = System.Drawing.Color.FromArgb(0, 0, 0);
@@ -359,5 +366,6 @@ namespace SohbetBotu
         private SohbetBotu.Kontroller.RolKarti kartDers;
         private SohbetBotu.Kontroller.RolKarti kartKod;
         private SohbetBotu.Kontroller.RolKarti kartIngilizce;
+        private SohbetBotu.Kontroller.SohbetAkisi sohbetAkisi;
     }
 }
