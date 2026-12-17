@@ -193,7 +193,7 @@ namespace SohbetBotu.Kontroller
         private void IcerigiCiz(Graphics g)
         {
             TextFormatFlags bicim = TextFormatFlags.NoPadding | TextFormatFlags.SingleLine | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis;
-            Size yaziBoyutu = string.IsNullOrEmpty(Text) ? Size.Empty : TextRenderer.MeasureText(g, Text, Font, Size.Empty, bicim);
+            Size yaziBoyutu = string.IsNullOrEmpty(Text) ? Size.Empty : TextRenderer.MeasureText(g, Text, Font, new Size(int.MaxValue, int.MaxValue), TextFormatFlags.NoPadding | TextFormatFlags.SingleLine);
             int ikonGenislik = string.IsNullOrEmpty(ikon) ? 0 : (int)Math.Ceiling(ikonBoyutu * DeviceDpi / 72f);
             int bosluk = yaziBoyutu.Width > 0 && ikonGenislik > 0 ? Tema.Olcekle(this, 8) : 0;
             int toplam = yaziBoyutu.Width + ikonGenislik + bosluk;
