@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Diagnostics;
 using System.Drawing;
 using System.Linq;
 using System.Threading;
@@ -21,6 +20,7 @@ namespace SohbetBotu
         private List<OllamaModeli> modeller = new List<OllamaModeli>();
         private string aktifModel;
         private CancellationTokenSource istekIptali;
+        private Konusma konusma = new Konusma();
         private bool sohbetModu;
 
         public AnaForm()
@@ -35,6 +35,7 @@ namespace SohbetBotu
             kartDurum.IslemTiklandi += async (s, e) => await BaglantiyiKontrolEtAsync();
             mesajKutusu.GonderIstendi += async (s, e) => await GonderAsync(mesajKutusu.Metin);
             mesajKutusu.DurdurIstendi += (s, e) => istekIptali?.Cancel();
+            sohbetAkisi.TekrarDeneIstendi += async (s, mesaj) => await TekrarDeneAsync(mesaj);
         }
 
         protected override void OnHandleCreated(EventArgs e)
@@ -129,28 +130,65 @@ namespace SohbetBotu
 
             SohbetModunaGec(true);
             mesajKutusu.Metin = "";
+            konusma.Ekle(new SohbetMesaji(MesajRolu.Kullanici, metin));
             sohbetAkisi.Ekle(MesajRolu.Kullanici, metin);
             MesajGorunumu cevap = sohbetAkisi.Ekle(MesajRolu.Asistan, "", MesajDurumu.Bekliyor);
+            await YanitAlAsync(cevap);
+        }
 
+        private async Task TekrarDeneAsync(MesajGorunumu mesaj)
+        {
+            if (istekIptali != null || sohbetAkisi.Mesajlar.Count == 0 || sohbetAkisi.Mesajlar[sohbetAkisi.Mesajlar.Count - 1] != mesaj)
+            {
+                return;
+            }
+            mesaj.Metin = "";
+            mesaj.Durum = MesajDurumu.Bekliyor;
+            sohbetAkisi.Yenile(mesaj);
+            await YanitAlAsync(mesaj);
+        }
+
+        private async Task YanitAlAsync(MesajGorunumu cevap)
+        {
             CancellationTokenSource iptal = new CancellationTokenSource();
             istekIptali = iptal;
             mesajKutusu.Mesgul = true;
-            Stopwatch sayac = Stopwatch.StartNew();
+            string model = aktifModel;
             try
             {
-                List<SohbetMesaji> gidecek = new List<SohbetMesaji> { new SohbetMesaji(MesajRolu.Kullanici, metin) };
-                cevap.Metin = await servis.SorAsync(aktifModel, gidecek, iptal.Token);
+                List<SohbetMesaji> baglam = konusma.BaglamiHazirla();
+                YanitOzeti ozet = await servis.AkisliSorAsync(model, baglam, parca => sohbetAkisi.MetinEkle(cevap, parca), iptal.Token);
+                cevap.Metin = ozet.Metin;
                 cevap.Durum = MesajDurumu.Hazir;
-                cevap.Bilgi = aktifModel + "  ·  " + (sayac.ElapsedMilliseconds / 1000d).ToString("0.0") + " sn";
+                cevap.Bilgi = YanitBilgisi(model, ozet);
+                konusma.Ekle(new SohbetMesaji(MesajRolu.Asistan, ozet.Metin));
                 sohbetAkisi.Yenile(cevap);
+                if (kartDurum.Durum == BaglantiDurumu.Kapali)
+                {
+                    _ = BaglantiyiKontrolEtAsync();
+                }
             }
             catch (OperationCanceledException) when (iptal.IsCancellationRequested)
             {
-                sohbetAkisi.Kaldir(cevap);
+                if (cevap.Metin.Trim().Length == 0)
+                {
+                    sohbetAkisi.Kaldir(cevap);
+                }
+                else
+                {
+                    cevap.Metin = cevap.Metin.Trim();
+                    cevap.Durum = MesajDurumu.Hazir;
+                    cevap.Bilgi = model + "  ·  durduruldu";
+                    konusma.Ekle(new SohbetMesaji(MesajRolu.Asistan, cevap.Metin));
+                    sohbetAkisi.Yenile(cevap);
+                }
             }
             catch (SohbetHatasi ex)
             {
-                sohbetAkisi.Kaldir(cevap);
+                cevap.Durum = MesajDurumu.Hata;
+                cevap.HataBasligi = ex.Baslik;
+                cevap.Metin = ex.Message;
+                sohbetAkisi.Yenile(cevap);
                 if (ex.Tur == SohbetHataTuru.BaglantiYok)
                 {
                     kartDurum.Durum = BaglantiDurumu.Kapali;
@@ -158,7 +196,6 @@ namespace SohbetBotu
                     kartDurum.Aciklama = "Ollama uygulamasını açıp yeniden bağlan.";
                     kartDurum.ButonYazisi = "Yeniden bağlan";
                 }
-                MessageBox.Show(ex.Message, ex.Baslik, MessageBoxButtons.OK, MessageBoxIcon.Warning);
             }
             finally
             {
@@ -169,9 +206,24 @@ namespace SohbetBotu
             }
         }
 
+        private static string YanitBilgisi(string model, YanitOzeti ozet)
+        {
+            string bilgi = model + "  ·  " + ozet.ToplamSure.TotalSeconds.ToString("0.0") + " sn";
+            if (ozet.TokenHizi > 0)
+            {
+                bilgi += "  ·  " + ozet.TokenHizi.ToString("0") + " token/sn";
+            }
+            if (ozet.UzunlukSinirindaKesildi)
+            {
+                bilgi += "  ·  uzunluk sınırında kesildi";
+            }
+            return bilgi;
+        }
+
         private void YeniSohbet()
         {
             istekIptali?.Cancel();
+            konusma = new Konusma();
             sohbetAkisi.Temizle();
             mesajKutusu.Metin = "";
             SohbetModunaGec(false);

@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using System.Net;
 using System.Net.Http;
@@ -16,6 +17,7 @@ namespace SohbetBotu.Servisler
         public const string VarsayilanAdres = "http://localhost:11434";
         private static readonly TimeSpan ListeZamanAsimi = TimeSpan.FromSeconds(5);
         private static readonly TimeSpan YanitZamanAsimi = TimeSpan.FromMinutes(3);
+        private static readonly TimeSpan ParcaZamanAsimi = TimeSpan.FromSeconds(60);
         private static readonly HttpClient Istemci = IstemciOlustur();
         private string adres;
 
@@ -79,45 +81,92 @@ namespace SohbetBotu.Servisler
             }
         }
 
-        public async Task<string> SorAsync(string model, IEnumerable<SohbetMesaji> mesajlar, CancellationToken iptal)
+        public async Task<YanitOzeti> AkisliSorAsync(string model, IEnumerable<SohbetMesaji> mesajlar, Action<string> parcaGeldi, CancellationToken iptal)
         {
-            OllamaIstegi istek = IstekOlustur(model, mesajlar, false);
+            OllamaIstegi istek = IstekOlustur(model, mesajlar, true);
             string json = JsonSerializer.Serialize(istek);
 
             using (CancellationTokenSource sure = CancellationTokenSource.CreateLinkedTokenSource(iptal))
-            using (StringContent icerik = new StringContent(json, Encoding.UTF8, "application/json"))
+            using (HttpRequestMessage istekMesaji = new HttpRequestMessage(HttpMethod.Post, adres + "/api/chat"))
             {
+                istekMesaji.Content = new StringContent(json, Encoding.UTF8, "application/json");
                 sure.CancelAfter(YanitZamanAsimi);
                 try
                 {
-                    using (HttpResponseMessage yanit = await Istemci.PostAsync(adres + "/api/chat", icerik, sure.Token))
+                    using (HttpResponseMessage yanit = await Istemci.SendAsync(istekMesaji, HttpCompletionOption.ResponseHeadersRead, sure.Token))
                     {
-                        string govde = await yanit.Content.ReadAsStringAsync(sure.Token);
                         if (!yanit.IsSuccessStatusCode)
                         {
+                            string govde = await yanit.Content.ReadAsStringAsync(sure.Token);
                             throw DurumHatasi(yanit.StatusCode, govde, model);
                         }
 
-                        OllamaYaniti cevap = JsonSerializer.Deserialize<OllamaYaniti>(govde);
-                        if (!string.IsNullOrEmpty(cevap?.Hata))
+                        using (Stream akis = await yanit.Content.ReadAsStreamAsync(sure.Token))
+                        using (StreamReader okuyucu = new StreamReader(akis, Encoding.UTF8))
                         {
-                            throw new SohbetHatasi(SohbetHataTuru.Servis, cevap.Hata);
+                            YanitOzeti ozet = new YanitOzeti();
+                            StringBuilder tumu = new StringBuilder();
+                            bool bitti = false;
+                            string satir;
+                            while ((satir = await okuyucu.ReadLineAsync(sure.Token)) != null)
+                            {
+                                if (satir.Trim().Length == 0)
+                                {
+                                    continue;
+                                }
+                                OllamaYaniti parca = JsonSerializer.Deserialize<OllamaYaniti>(satir);
+                                if (!string.IsNullOrEmpty(parca?.Hata))
+                                {
+                                    throw new SohbetHatasi(SohbetHataTuru.Servis, "Ollama yanıt verirken hata oluştu: " + parca.Hata);
+                                }
+
+                                string metin = parca?.Mesaj?.Icerik;
+                                if (!string.IsNullOrEmpty(metin))
+                                {
+                                    tumu.Append(metin);
+                                    parcaGeldi?.Invoke(metin);
+                                }
+                                sure.CancelAfter(ParcaZamanAsimi);
+
+                                if (parca != null && parca.Bitti)
+                                {
+                                    ozet.TokenSayisi = parca.UretilenToken;
+                                    ozet.UretimSuresi = TimeSpan.FromTicks(parca.UretimSuresi / 100);
+                                    ozet.ToplamSure = TimeSpan.FromTicks(parca.ToplamSure / 100);
+                                    ozet.BitisNedeni = parca.BitisNedeni ?? "";
+                                    bitti = true;
+                                    break;
+                                }
+                            }
+
+                            if (!bitti)
+                            {
+                                throw new SohbetHatasi(SohbetHataTuru.BaglantiYok, "Ollama ile bağlantı yanıt gelirken koptu.");
+                            }
+                            ozet.Metin = tumu.ToString().Trim();
+                            if (ozet.Metin.Length == 0)
+                            {
+                                throw new SohbetHatasi(SohbetHataTuru.GecersizYanit, "Model boş bir yanıt döndürdü.");
+                            }
+                            return ozet;
                         }
-                        string metin = cevap?.Mesaj?.Icerik;
-                        if (string.IsNullOrWhiteSpace(metin))
-                        {
-                            throw new SohbetHatasi(SohbetHataTuru.GecersizYanit, "Model boş bir yanıt döndürdü.");
-                        }
-                        return metin.Trim();
                     }
+                }
+                catch (Exception ex) when (iptal.IsCancellationRequested && !(ex is OperationCanceledException))
+                {
+                    throw new OperationCanceledException("Yanıt kullanıcı tarafından durduruldu.", ex, iptal);
                 }
                 catch (OperationCanceledException ex) when (!iptal.IsCancellationRequested)
                 {
-                    throw new SohbetHatasi(SohbetHataTuru.ZamanAsimi, "Model " + (int)YanitZamanAsimi.TotalMinutes + " dakika içinde yanıt vermedi. Daha küçük bir model seçmeyi deneyebilirsin.", ex);
+                    throw new SohbetHatasi(SohbetHataTuru.ZamanAsimi, "Model zamanında yanıt vermedi. Bilgisayar yavaşsa daha küçük bir model seçmeyi deneyebilirsin.", ex);
                 }
                 catch (HttpRequestException ex)
                 {
                     throw BaglantiHatasi(ex);
+                }
+                catch (IOException ex) when (!iptal.IsCancellationRequested)
+                {
+                    throw new SohbetHatasi(SohbetHataTuru.BaglantiYok, "Ollama ile bağlantı yanıt gelirken koptu.", ex);
                 }
                 catch (JsonException ex)
                 {
