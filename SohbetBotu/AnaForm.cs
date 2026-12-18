@@ -16,6 +16,8 @@ namespace SohbetBotu
     {
         private const int IcerikGenisligi = 824;
         private const string TercihEdilenModel = "gemma3:4b";
+        private const double VarsayilanSicaklik = 0.7;
+        private const int VarsayilanBaglamUzunlugu = 16384;
         private readonly ChatServisi servis = new ChatServisi();
         private List<OllamaModeli> modeller = new List<OllamaModeli>();
         private string aktifModel;
@@ -157,7 +159,8 @@ namespace SohbetBotu
             try
             {
                 List<SohbetMesaji> baglam = konusma.BaglamiHazirla();
-                YanitOzeti ozet = await servis.AkisliSorAsync(model, baglam, parca => sohbetAkisi.MetinEkle(cevap, parca), iptal.Token);
+                OllamaSecenekleri secenekler = new OllamaSecenekleri { Sicaklik = VarsayilanSicaklik, BaglamUzunlugu = VarsayilanBaglamUzunlugu };
+                YanitOzeti ozet = await servis.AkisliSorAsync(model, baglam, secenekler, parca => sohbetAkisi.MetinEkle(cevap, parca), iptal.Token);
                 cevap.Metin = ozet.Metin;
                 cevap.Durum = MesajDurumu.Hazir;
                 cevap.Bilgi = YanitBilgisi(model, ozet);

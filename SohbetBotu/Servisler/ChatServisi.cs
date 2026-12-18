@@ -81,9 +81,11 @@ namespace SohbetBotu.Servisler
             }
         }
 
-        public async Task<YanitOzeti> AkisliSorAsync(string model, IEnumerable<SohbetMesaji> mesajlar, Action<string> parcaGeldi, CancellationToken iptal)
+        public async Task<YanitOzeti> AkisliSorAsync(string model, IEnumerable<SohbetMesaji> mesajlar, OllamaSecenekleri secenekler,
+            Action<string> parcaGeldi, CancellationToken iptal)
         {
             OllamaIstegi istek = IstekOlustur(model, mesajlar, true);
+            istek.Secenekler = secenekler;
             string json = JsonSerializer.Serialize(istek);
 
             using (CancellationTokenSource sure = CancellationTokenSource.CreateLinkedTokenSource(iptal))
