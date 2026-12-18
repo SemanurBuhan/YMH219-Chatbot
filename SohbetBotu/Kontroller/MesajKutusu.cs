@@ -106,6 +106,18 @@ namespace SohbetBotu.Kontroller
             set { kutu.Ipucu = value; }
         }
 
+        [DefaultValue("Rol")]
+        public string RolYazisi
+        {
+            get { return btnRol.Text; }
+            set
+            {
+                btnRol.Text = string.IsNullOrWhiteSpace(value) ? "Rol" : value;
+                PerformLayout();
+                Invalidate();
+            }
+        }
+
         [DefaultValue(false)]
         public bool Mesgul
         {

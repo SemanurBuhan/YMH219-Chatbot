@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Drawing;
+using System.IO;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
@@ -16,9 +17,11 @@ namespace SohbetBotu
     {
         private const int IcerikGenisligi = 824;
         private const string TercihEdilenModel = "gemma3:4b";
-        private const double VarsayilanSicaklik = 0.7;
-        private const int VarsayilanBaglamUzunlugu = 16384;
+        private const int EnFazlaDosyaKarakteri = 12000;
         private readonly ChatServisi servis = new ChatServisi();
+        private readonly List<RolKarti> kutuphaneKartlari = new List<RolKarti>();
+        private Ayarlar ayarlar;
+        private AsistanRolu aktifRol;
         private List<OllamaModeli> modeller = new List<OllamaModeli>();
         private string aktifModel;
         private CancellationTokenSource istekIptali;
@@ -28,8 +31,17 @@ namespace SohbetBotu
         public AnaForm()
         {
             InitializeComponent();
+            ayarlar = AyarDeposu.Yukle();
+            servis.Adres = ayarlar.OllamaAdresi;
+            aktifModel = string.IsNullOrWhiteSpace(ayarlar.Model) ? null : ayarlar.Model;
+            aktifRol = RolListesi.Bul(ayarlar.Rol, ayarlar.OzelTalimat);
+            konusma.SistemTalimati = aktifRol.Talimat;
+
             ArayuzuHazirla();
+            KutuphaneyiOlustur();
+            RolGoster();
             pnlAna.Resize += (s, e) => YerlesimiGuncelle();
+            pnlKutuphane.Resize += (s, e) => KutuphaneYerlesimi();
             YerlesimiGuncelle();
 
             Shown += async (s, e) => await BaglantiyiKontrolEtAsync();
@@ -38,6 +50,17 @@ namespace SohbetBotu
             mesajKutusu.GonderIstendi += async (s, e) => await GonderAsync(mesajKutusu.Metin);
             mesajKutusu.DurdurIstendi += (s, e) => istekIptali?.Cancel();
             sohbetAkisi.TekrarDeneIstendi += async (s, mesaj) => await TekrarDeneAsync(mesaj);
+            mesajKutusu.RolTiklandi += (s, e) => RolMenusunuGoster();
+            mesajKutusu.SeceneklerTiklandi += (s, e) => SeceneklerMenusunuGoster();
+            mesajKutusu.EkleTiklandi += (s, e) => DosyaEkle();
+            mesajKutusu.MikrofonTiklandi += (s, e) => SesleYaz();
+            btnModel.Click += (s, e) => ModelMenusunuGoster();
+            btnAyarlar.Click += (s, e) => AyarlariAc(false);
+            kartDers.Click += (s, e) => RolIleBasla(RolListesi.Ders);
+            kartKod.Click += (s, e) => RolIleBasla(RolListesi.Kod);
+            kartIngilizce.Click += (s, e) => RolIleBasla(RolListesi.Ingilizce);
+            navSohbet.Click += (s, e) => SayfaGoster(navSohbet);
+            navKutuphane.Click += (s, e) => SayfaGoster(navKutuphane);
         }
 
         protected override void OnHandleCreated(EventArgs e)
@@ -57,6 +80,7 @@ namespace SohbetBotu
             }
 
             lblKarsilama.Font = Tema.BaslikYazisi(21f);
+            lblKutuphaneBaslik.Font = Tema.BaslikYazisi(20f);
             mesajKutusu.IpuclariniAyarla(ipucu);
             ipucu.SetToolTip(btnDaralt, "Kenar çubuğunu daralt");
             ipucu.SetToolTip(btnModel, "Kullanılacak modeli seç");
@@ -103,6 +127,7 @@ namespace SohbetBotu
                 else
                 {
                     OllamaModeli secilen = modeller.FirstOrDefault(m => m.Ad == aktifModel) ??
+                        modeller.FirstOrDefault(m => m.Ad == ayarlar.Model) ??
                         modeller.FirstOrDefault(m => m.Ad == TercihEdilenModel) ?? modeller[0];
                     aktifModel = secilen.Ad;
                     kartDurum.Durum = BaglantiDurumu.Bagli;
@@ -158,8 +183,8 @@ namespace SohbetBotu
             string model = aktifModel;
             try
             {
-                List<SohbetMesaji> baglam = konusma.BaglamiHazirla();
-                OllamaSecenekleri secenekler = new OllamaSecenekleri { Sicaklik = VarsayilanSicaklik, BaglamUzunlugu = VarsayilanBaglamUzunlugu };
+                List<SohbetMesaji> baglam = konusma.BaglamiHazirla(ayarlar.BaglamSiniri);
+                OllamaSecenekleri secenekler = new OllamaSecenekleri { Sicaklik = ayarlar.Sicaklik, BaglamUzunlugu = ayarlar.BaglamUzunlugu };
                 YanitOzeti ozet = await servis.AkisliSorAsync(model, baglam, secenekler, parca => sohbetAkisi.MetinEkle(cevap, parca), iptal.Token);
                 cevap.Metin = ozet.Metin;
                 cevap.Durum = MesajDurumu.Hazir;
@@ -226,11 +251,317 @@ namespace SohbetBotu
         private void YeniSohbet()
         {
             istekIptali?.Cancel();
-            konusma = new Konusma();
+            konusma = new Konusma { SistemTalimati = aktifRol.Talimat };
             sohbetAkisi.Temizle();
             mesajKutusu.Metin = "";
             SohbetModunaGec(false);
             mesajKutusu.Odaklan();
+        }
+
+        private void RolGoster()
+        {
+            mesajKutusu.RolYazisi = aktifRol.Ad;
+            foreach (RolKarti kart in kutuphaneKartlari)
+            {
+                AsistanRolu rol = (AsistanRolu)kart.Tag;
+                bool ozelBos = rol.Ad == RolListesi.OzelRolAdi && string.IsNullOrWhiteSpace(ayarlar.OzelTalimat);
+                kart.HapYazisi = rol.Ad == aktifRol.Ad ? "Seçili" : ozelBos ? "Oluştur" : "Başlat";
+            }
+        }
+
+        private void RolSec(AsistanRolu rol)
+        {
+            aktifRol = rol;
+            ayarlar.Rol = rol.Ad;
+            AyarDeposu.Kaydet(ayarlar);
+            konusma.SistemTalimati = rol.Talimat;
+            RolGoster();
+        }
+
+        private void RolIleBasla(AsistanRolu rol)
+        {
+            RolSec(rol);
+            SayfaGoster(navSohbet);
+            YeniSohbet();
+        }
+
+        private void KutuphaneyiOlustur()
+        {
+            List<AsistanRolu> roller = RolListesi.Hazirlar.ToList();
+            roller.Add(RolListesi.OzelRol(ayarlar.OzelTalimat));
+            int sira = 2;
+            foreach (AsistanRolu rol in roller)
+            {
+                RolKarti kart = new RolKarti();
+                kart.Text = rol.Ad;
+                kart.Aciklama = rol.Aciklama;
+                kart.Ikon = rol.Ikon;
+                kart.Tag = rol;
+                kart.Size = new Size(Tema.Olcekle(this, 400), Tema.Olcekle(this, 124));
+                kart.TabIndex = sira++;
+                kart.Click += KutuphaneKarti_Click;
+                kutuphaneKartlari.Add(kart);
+                pnlKutuphane.Controls.Add(kart);
+            }
+            KutuphaneIpuclari();
+        }
+
+        private void KutuphaneIpuclari()
+        {
+            foreach (RolKarti kart in kutuphaneKartlari)
+            {
+                AsistanRolu rol = (AsistanRolu)kart.Tag;
+                string talimat = rol.Ad == RolListesi.OzelRolAdi ? ayarlar.OzelTalimat : rol.Talimat;
+                ipucu.SetToolTip(kart, string.IsNullOrWhiteSpace(talimat) ? "Henüz bir talimat yazmadın. Tıklayınca Ayarlar açılır." : "Sistem talimatı:\n" + talimat);
+            }
+        }
+
+        private void KutuphaneKarti_Click(object sender, EventArgs e)
+        {
+            AsistanRolu rol = (AsistanRolu)((RolKarti)sender).Tag;
+            if (rol.Ad == RolListesi.OzelRolAdi)
+            {
+                if (string.IsNullOrWhiteSpace(ayarlar.OzelTalimat))
+                {
+                    AyarlariAc(true);
+                    return;
+                }
+                rol = RolListesi.OzelRol(ayarlar.OzelTalimat);
+            }
+            RolIleBasla(rol);
+        }
+
+        private void KutuphaneYerlesimi()
+        {
+            int genislik = pnlKutuphane.ClientSize.Width;
+            int icerik = Math.Min(Tema.Olcekle(this, IcerikGenisligi), genislik - Tema.Olcekle(this, 96));
+            int x = (genislik - icerik) / 2;
+            int aralik = Tema.Olcekle(this, 14);
+            int kartGenislik = (icerik - aralik) / 2;
+            int y = lblKutuphaneAlt.Bottom + Tema.Olcekle(this, 26);
+            lblKutuphaneBaslik.Left = x;
+            lblKutuphaneAlt.SetBounds(x, lblKutuphaneAlt.Top, icerik, lblKutuphaneAlt.Height);
+            for (int i = 0; i < kutuphaneKartlari.Count; i++)
+            {
+                RolKarti kart = kutuphaneKartlari[i];
+                int sutun = i % 2;
+                int satir = i / 2;
+                kart.SetBounds(x + sutun * (kartGenislik + aralik), y + satir * (kart.Height + aralik), kartGenislik, kart.Height);
+            }
+        }
+
+        private void SayfaGoster(NavOgesi sayfa)
+        {
+            navSohbet.Secili = sayfa == navSohbet;
+            navKutuphane.Secili = sayfa == navKutuphane;
+            pnlAna.Visible = sayfa == navSohbet;
+            pnlKutuphane.Visible = sayfa == navKutuphane;
+            if (sayfa == navKutuphane)
+            {
+                KutuphaneYerlesimi();
+            }
+            else
+            {
+                mesajKutusu.Odaklan();
+            }
+        }
+
+        private ContextMenuStrip MenuOlustur()
+        {
+            ContextMenuStrip menu = new ContextMenuStrip();
+            menu.Renderer = new KoyuMenuCizici();
+            menu.Font = Tema.Yazi(9.75f);
+            menu.ShowImageMargin = false;
+            menu.Closed += (s, e) => BeginInvoke(new Action(menu.Dispose));
+            return menu;
+        }
+
+        private static void BaslikEkle(ContextMenuStrip menu, string baslik)
+        {
+            ToolStripMenuItem oge = new ToolStripMenuItem(baslik);
+            oge.Enabled = false;
+            oge.Font = Tema.Yazi(8.5f, true);
+            menu.Items.Add(oge);
+        }
+
+        private static ToolStripMenuItem SecenekEkle(ContextMenuStrip menu, string yazi, bool secili, Action islem)
+        {
+            ToolStripMenuItem oge = new ToolStripMenuItem(yazi);
+            oge.Checked = secili;
+            oge.Click += (s, e) => islem();
+            menu.Items.Add(oge);
+            return oge;
+        }
+
+        private void ModelMenusunuGoster()
+        {
+            ContextMenuStrip menu = MenuOlustur();
+            BaslikEkle(menu, "Model");
+            if (modeller.Count == 0)
+            {
+                ToolStripMenuItem yok = new ToolStripMenuItem("Yüklü model bulunamadı");
+                yok.Enabled = false;
+                menu.Items.Add(yok);
+                ToolStripMenuItem ipucuOgesi = new ToolStripMenuItem("PowerShell: ollama pull " + TercihEdilenModel);
+                ipucuOgesi.Enabled = false;
+                menu.Items.Add(ipucuOgesi);
+            }
+            foreach (OllamaModeli model in modeller)
+            {
+                string ad = model.Ad;
+                ToolStripMenuItem oge = SecenekEkle(menu, model.ToString(), ad == aktifModel, () => ModelSec(ad));
+                oge.ShortcutKeyDisplayString = model.BoyutYazisi;
+            }
+            menu.Items.Add(new ToolStripSeparator());
+            SecenekEkle(menu, "Modelleri yenile", false, () => _ = BaglantiyiKontrolEtAsync());
+            menu.Show(btnModel, new Point(0, btnModel.Height + Tema.Olcekle(this, 4)));
+        }
+
+        private void ModelSec(string ad)
+        {
+            aktifModel = ad;
+            ayarlar.Model = ad;
+            AyarDeposu.Kaydet(ayarlar);
+            btnModel.Text = ad;
+            btnModel.Width = btnModel.IstenenGenislik();
+        }
+
+        private void RolMenusunuGoster()
+        {
+            ContextMenuStrip menu = MenuOlustur();
+            BaslikEkle(menu, "Asistan rolü");
+            foreach (AsistanRolu rol in RolListesi.Hazirlar)
+            {
+                AsistanRolu secilen = rol;
+                SecenekEkle(menu, rol.Ad, rol.Ad == aktifRol.Ad, () => RolSec(secilen));
+            }
+            if (!string.IsNullOrWhiteSpace(ayarlar.OzelTalimat))
+            {
+                SecenekEkle(menu, RolListesi.OzelRolAdi, aktifRol.Ad == RolListesi.OzelRolAdi, () => RolSec(RolListesi.OzelRol(ayarlar.OzelTalimat)));
+            }
+            menu.Items.Add(new ToolStripSeparator());
+            SecenekEkle(menu, "Kendi rolünü yaz...", false, () => AyarlariAc(true));
+            menu.Show(mesajKutusu, MenuKonumu(menu));
+        }
+
+        private void SeceneklerMenusunuGoster()
+        {
+            ContextMenuStrip menu = MenuOlustur();
+            BaslikEkle(menu, "Yanıt tarzı");
+            SecenekEkle(menu, "Net", ayarlar.YanitTarzi == "Net", () => SecenekKaydet(Ayarlar.NetSicaklik, ayarlar.BaglamSiniri));
+            SecenekEkle(menu, "Dengeli", ayarlar.YanitTarzi == "Dengeli", () => SecenekKaydet(Ayarlar.DengeliSicaklik, ayarlar.BaglamSiniri));
+            SecenekEkle(menu, "Yaratıcı", ayarlar.YanitTarzi == "Yaratıcı", () => SecenekKaydet(Ayarlar.YaraticiSicaklik, ayarlar.BaglamSiniri));
+            menu.Items.Add(new ToolStripSeparator());
+            BaslikEkle(menu, "Hafıza");
+            SecenekEkle(menu, "Kısa", ayarlar.HafizaAdi == "Kısa", () => SecenekKaydet(ayarlar.Sicaklik, Ayarlar.KisaHafiza));
+            SecenekEkle(menu, "Normal", ayarlar.HafizaAdi == "Normal", () => SecenekKaydet(ayarlar.Sicaklik, Ayarlar.NormalHafiza));
+            SecenekEkle(menu, "Uzun", ayarlar.HafizaAdi == "Uzun", () => SecenekKaydet(ayarlar.Sicaklik, Ayarlar.UzunHafiza));
+            menu.Items.Add(new ToolStripSeparator());
+            SecenekEkle(menu, "Tüm ayarlar...", false, () => AyarlariAc(false));
+            menu.Show(mesajKutusu, MenuKonumu(menu));
+        }
+
+        private Point MenuKonumu(ContextMenuStrip menu)
+        {
+            Size boyut = menu.GetPreferredSize(Size.Empty);
+            return new Point(Tema.Olcekle(this, 10), -boyut.Height - Tema.Olcekle(this, 4));
+        }
+
+        private void SecenekKaydet(double sicaklik, int hafiza)
+        {
+            ayarlar.Sicaklik = sicaklik;
+            ayarlar.BaglamSiniri = hafiza;
+            AyarDeposu.Kaydet(ayarlar);
+        }
+
+        private void AyarlariAc(bool talimataOdaklan)
+        {
+            using (AyarlarFormu form = new AyarlarFormu(ayarlar))
+            {
+                form.TalimataOdaklan = talimataOdaklan;
+                if (form.ShowDialog(this) != DialogResult.OK)
+                {
+                    return;
+                }
+                bool adresDegisti = form.Sonuc.OllamaAdresi != ayarlar.OllamaAdresi;
+                ayarlar = form.Sonuc;
+                if (!AyarDeposu.Kaydet(ayarlar))
+                {
+                    MessageBox.Show("Ayarlar dosyaya kaydedilemedi. Değişiklikler sadece bu açılışta geçerli olacak.", "Ayarlar",
+                        MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                }
+                servis.Adres = ayarlar.OllamaAdresi;
+                if (aktifRol.Ad == RolListesi.OzelRolAdi)
+                {
+                    RolSec(RolListesi.Bul(ayarlar.Rol, ayarlar.OzelTalimat));
+                }
+                RolGoster();
+                KutuphaneIpuclari();
+                if (talimataOdaklan && !string.IsNullOrWhiteSpace(ayarlar.OzelTalimat))
+                {
+                    RolIleBasla(RolListesi.OzelRol(ayarlar.OzelTalimat));
+                }
+                if (adresDegisti)
+                {
+                    _ = BaglantiyiKontrolEtAsync();
+                }
+            }
+        }
+
+        private void DosyaEkle()
+        {
+            using (OpenFileDialog dialog = new OpenFileDialog())
+            {
+                dialog.Title = "Sohbete eklenecek dosyayı seç";
+                dialog.Filter = "Metin ve kod dosyaları|*.txt;*.md;*.cs;*.json;*.xml;*.csv;*.py;*.java;*.js;*.html;*.css;*.sql|Tüm dosyalar|*.*";
+                if (dialog.ShowDialog(this) != DialogResult.OK)
+                {
+                    return;
+                }
+
+                string icerik;
+                try
+                {
+                    icerik = File.ReadAllText(dialog.FileName);
+                }
+                catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
+                {
+                    MessageBox.Show("Dosya okunamadı: " + ex.Message, "Dosya ekle", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                    return;
+                }
+
+                if (icerik.IndexOf('\0') >= 0)
+                {
+                    MessageBox.Show("Bu dosya metin dosyası değil. Sadece metin ve kod dosyaları eklenebilir.", "Dosya ekle",
+                        MessageBoxButtons.OK, MessageBoxIcon.Information);
+                    return;
+                }
+                if (icerik.Length > EnFazlaDosyaKarakteri)
+                {
+                    MessageBox.Show("Dosya çok uzun (" + icerik.Length.ToString("N0") + " karakter). En fazla " + EnFazlaDosyaKarakteri.ToString("N0") +
+                        " karakterlik dosya eklenebilir, yoksa model hepsini hatırlayamaz.", "Dosya ekle", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                    return;
+                }
+
+                string uzanti = Path.GetExtension(dialog.FileName).TrimStart('.').ToLowerInvariant();
+                string dil = uzanti == "cs" ? "csharp" : uzanti;
+                string ek = Path.GetFileName(dialog.FileName) + " dosyası:\n```" + dil + "\n" + icerik.TrimEnd() + "\n```\n";
+                mesajKutusu.Metin = mesajKutusu.Metin.Trim().Length > 0 ? mesajKutusu.Metin.TrimEnd() + "\n\n" + ek : ek;
+                mesajKutusu.Odaklan();
+            }
+        }
+
+        private void SesleYaz()
+        {
+            mesajKutusu.Odaklan();
+            BeginInvoke(new Action(() =>
+            {
+                if (!SesleYazma.Baslat())
+                {
+                    MessageBox.Show("Sesle yazma başlatılamadı. Windows + H tuşlarına basarak da açabilirsin.", "Sesle yaz",
+                        MessageBoxButtons.OK, MessageBoxIcon.Information);
+                }
+            }));
         }
 
         private void SohbetModunaGec(bool acik)
