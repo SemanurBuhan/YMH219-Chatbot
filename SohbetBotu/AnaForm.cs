@@ -68,6 +68,8 @@ namespace SohbetBotu
             btnDaralt.Click += (s, e) => KenarCubugunuDegistir();
             btnDurum.Click += async (s, e) => await BaglantiyiKontrolEtAsync();
             btnAyarlar.Click += (s, e) => AyarlariAc(false);
+            btnDisaAktar.Click += (s, e) => SohbetiDisaAktar();
+            btnTemizle.Click += (s, e) => SohbetiTemizle();
             kartDers.Click += (s, e) => RolIleBasla(RolListesi.Ders);
             kartKod.Click += (s, e) => RolIleBasla(RolListesi.Kod);
             kartIngilizce.Click += (s, e) => RolIleBasla(RolListesi.Ingilizce);
@@ -102,7 +104,8 @@ namespace SohbetBotu
             mesajKutusu.IpuclariniAyarla(ipucu);
             ipucu.SetToolTip(btnModel, "Kullanılacak modeli seç");
             ipucu.SetToolTip(btnAyarlar, "Ollama adresi, sistem talimatı ve diğer ayarlar");
-            ipucu.SetToolTip(btnDisaAktar, "Sohbeti dosyaya kaydet");
+            ipucu.SetToolTip(btnDisaAktar, "Bu sohbeti dosyaya kaydet (.md, .txt veya .json)");
+            ipucu.SetToolTip(btnTemizle, "Bu sohbeti temizle (arşivden de silinir)");
             ipucu.SetToolTip(cipKod, "Bir kod parçasını açıklatmak için başlangıç metni");
             ipucu.SetToolTip(cipFikir, "Fikir üretmek için başlangıç metni");
             ipucu.SetToolTip(cipPlan, "Plan hazırlatmak için başlangıç metni");
@@ -567,6 +570,37 @@ namespace SohbetBotu
             {
                 mesajKutusu.Odaklan();
             }
+        }
+
+        private void SohbetiDisaAktar()
+        {
+            if (!konusma.KaydedilecekMiMi)
+            {
+                MessageBox.Show("Dışa aktarılacak bir sohbet yok. Önce bir şeyler sor.", "Dışa aktar", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                return;
+            }
+            DisaAktarDialogu(KayitOlustur(konusma));
+        }
+
+        private void SohbetiTemizle()
+        {
+            if (!konusma.KaydedilecekMiMi)
+            {
+                MessageBox.Show("Temizlenecek bir sohbet yok.", "Temizle", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                return;
+            }
+            DialogResult sonuc = MessageBox.Show("Bu sohbetteki bütün mesajlar silinsin mi? Sohbet arşivden de kalkar ve geri alınamaz.", "Sohbeti temizle",
+                MessageBoxButtons.YesNo, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2);
+            if (sonuc != DialogResult.Yes)
+            {
+                return;
+            }
+            if (!string.IsNullOrEmpty(konusma.KayitId))
+            {
+                SohbetDeposu.Sil(konusma.KayitId);
+            }
+            konusma.Silindi = true;
+            YeniSohbet();
         }
 
         private void ArsivYerlesimi()

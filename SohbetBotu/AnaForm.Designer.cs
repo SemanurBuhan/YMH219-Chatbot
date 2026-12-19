@@ -45,6 +45,7 @@ namespace SohbetBotu
             this.btnModel = new SohbetBotu.Kontroller.KoyuButon();
             this.btnAyarlar = new SohbetBotu.Kontroller.KoyuButon();
             this.btnDisaAktar = new SohbetBotu.Kontroller.KoyuButon();
+            this.btnTemizle = new SohbetBotu.Kontroller.KoyuButon();
             this.kure = new SohbetBotu.Kontroller.Kure();
             this.lblKarsilama = new System.Windows.Forms.Label();
             this.cipKod = new SohbetBotu.Kontroller.KoyuButon();
@@ -80,6 +81,7 @@ namespace SohbetBotu
             this.pnlAna.Controls.Add(this.btnModel);
             this.pnlAna.Controls.Add(this.btnAyarlar);
             this.pnlAna.Controls.Add(this.btnDisaAktar);
+            this.pnlAna.Controls.Add(this.btnTemizle);
             this.pnlAna.Controls.Add(this.kure);
             this.pnlAna.Controls.Add(this.lblKarsilama);
             this.pnlAna.Controls.Add(this.cipKod);
@@ -331,6 +333,18 @@ namespace SohbetBotu
             this.btnDisaAktar.Size = new System.Drawing.Size(110, 32);
             this.btnDisaAktar.TabIndex = 2;
             this.btnDisaAktar.Text = "Dışa aktar";
+            this.btnTemizle.Anchor = System.Windows.Forms.AnchorStyles.Top | System.Windows.Forms.AnchorStyles.Right;
+            this.btnTemizle.Dolgu = System.Drawing.Color.FromArgb(11, 8, 12);
+            this.btnTemizle.Font = new System.Drawing.Font("Segoe UI", 9.5F);
+            this.btnTemizle.Ikon = "\uE74D";
+            this.btnTemizle.IkonBoyutu = 9.5F;
+            this.btnTemizle.IkonSagda = true;
+            this.btnTemizle.Kenar = System.Drawing.Color.FromArgb(42, 34, 44);
+            this.btnTemizle.Location = new System.Drawing.Point(616, 16);
+            this.btnTemizle.Name = "btnTemizle";
+            this.btnTemizle.Size = new System.Drawing.Size(100, 32);
+            this.btnTemizle.TabIndex = 13;
+            this.btnTemizle.Text = "Temizle";
             this.kure.Location = new System.Drawing.Point(434, 141);
             this.kure.Name = "kure";
             this.kure.Size = new System.Drawing.Size(100, 100);
@@ -477,6 +491,7 @@ namespace SohbetBotu
         private SohbetBotu.Kontroller.KoyuButon btnModel;
         private SohbetBotu.Kontroller.KoyuButon btnAyarlar;
         private SohbetBotu.Kontroller.KoyuButon btnDisaAktar;
+        private SohbetBotu.Kontroller.KoyuButon btnTemizle;
         private SohbetBotu.Kontroller.Kure kure;
         private System.Windows.Forms.Label lblKarsilama;
         private SohbetBotu.Kontroller.KoyuButon cipKod;
