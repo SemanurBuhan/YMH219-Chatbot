@@ -14,10 +14,28 @@ namespace SohbetBotu.Modeller
         {
             Mesajlar = new List<SohbetMesaji>();
             SistemTalimati = "";
+            Olusturma = DateTime.Now;
         }
 
         public List<SohbetMesaji> Mesajlar { get; set; }
         public string SistemTalimati { get; set; }
+        public string KayitId { get; set; }
+        public DateTime Olusturma { get; set; }
+
+        public bool KaydedilecekMiMi
+        {
+            get
+            {
+                foreach (SohbetMesaji mesaj in Mesajlar)
+                {
+                    if (mesaj.Rol == MesajRolu.Kullanici)
+                    {
+                        return true;
+                    }
+                }
+                return false;
+            }
+        }
 
         public void Ekle(SohbetMesaji mesaj)
         {

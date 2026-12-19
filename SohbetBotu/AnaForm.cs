@@ -18,6 +18,7 @@ namespace SohbetBotu
         private const int IcerikGenisligi = 824;
         private const string TercihEdilenModel = "gemma3:4b";
         private const int EnFazlaDosyaKarakteri = 12000;
+        private const int EnFazlaSonSohbet = 5;
         private readonly ChatServisi servis = new ChatServisi();
         private readonly List<RolKarti> kutuphaneKartlari = new List<RolKarti>();
         private readonly System.Windows.Forms.Timer kenarZamanlayici = new System.Windows.Forms.Timer();
@@ -30,6 +31,7 @@ namespace SohbetBotu
         private CancellationTokenSource istekIptali;
         private Konusma konusma = new Konusma();
         private bool sohbetModu;
+        private bool kaydetmeUyarisiGosterildi;
 
         public AnaForm()
         {
@@ -43,6 +45,7 @@ namespace SohbetBotu
             ArayuzuHazirla();
             KutuphaneyiOlustur();
             RolGoster();
+            SonSohbetleriYenile();
             KenarDurumunuUygula(ayarlar.KenarDar);
             kenarZamanlayici.Interval = 12;
             kenarZamanlayici.Tick += KenarZamanlayici_Tick;
@@ -177,15 +180,16 @@ namespace SohbetBotu
             istekIptali = iptal;
             mesajKutusu.Mesgul = true;
             string model = aktifModel;
+            Konusma hedef = konusma;
             try
             {
-                List<SohbetMesaji> baglam = konusma.BaglamiHazirla(ayarlar.BaglamSiniri);
+                List<SohbetMesaji> baglam = hedef.BaglamiHazirla(ayarlar.BaglamSiniri);
                 OllamaSecenekleri secenekler = new OllamaSecenekleri { Sicaklik = ayarlar.Sicaklik, BaglamUzunlugu = ayarlar.BaglamUzunlugu };
                 YanitOzeti ozet = await servis.AkisliSorAsync(model, baglam, secenekler, parca => sohbetAkisi.MetinEkle(cevap, parca), iptal.Token);
                 cevap.Metin = ozet.Metin;
                 cevap.Durum = MesajDurumu.Hazir;
                 cevap.Bilgi = YanitBilgisi(model, ozet);
-                konusma.Ekle(new SohbetMesaji(MesajRolu.Asistan, ozet.Metin));
+                hedef.Ekle(new SohbetMesaji(MesajRolu.Asistan, ozet.Metin));
                 sohbetAkisi.Yenile(cevap);
                 if (kartDurum.Durum == BaglantiDurumu.Kapali)
                 {
@@ -203,7 +207,7 @@ namespace SohbetBotu
                     cevap.Metin = cevap.Metin.Trim();
                     cevap.Durum = MesajDurumu.Hazir;
                     cevap.Bilgi = model + "  ·  durduruldu";
-                    konusma.Ekle(new SohbetMesaji(MesajRolu.Asistan, cevap.Metin));
+                    hedef.Ekle(new SohbetMesaji(MesajRolu.Asistan, cevap.Metin));
                     sohbetAkisi.Yenile(cevap);
                 }
             }
@@ -223,6 +227,7 @@ namespace SohbetBotu
                 istekIptali = null;
                 iptal.Dispose();
                 mesajKutusu.Mesgul = false;
+                SohbetiKaydet(hedef);
                 mesajKutusu.Odaklan();
             }
         }
@@ -248,7 +253,116 @@ namespace SohbetBotu
             sohbetAkisi.Temizle();
             mesajKutusu.Metin = "";
             SohbetModunaGec(false);
+            SonSohbetleriYenile();
             mesajKutusu.Odaklan();
+        }
+
+        private KayitliSohbet KayitOlustur(Konusma kaynak)
+        {
+            KayitliSohbet kayit = new KayitliSohbet();
+            if (!string.IsNullOrEmpty(kaynak.KayitId))
+            {
+                kayit.Id = kaynak.KayitId;
+            }
+            kayit.Olusturma = kaynak.Olusturma;
+            kayit.Guncelleme = DateTime.Now;
+            kayit.RolAdi = aktifRol.Ad;
+            kayit.Model = aktifModel ?? "";
+            kayit.Mesajlar = kaynak.Mesajlar.Select(m => new SohbetMesaji(m.Rol, m.Icerik) { Zaman = m.Zaman }).ToList();
+            SohbetMesaji ilk = kaynak.Mesajlar.FirstOrDefault(m => m.Rol == MesajRolu.Kullanici);
+            kayit.Baslik = KayitliSohbet.BaslikUret(ilk == null ? "" : ilk.Icerik);
+            return kayit;
+        }
+
+        private void SohbetiKaydet(Konusma kaynak)
+        {
+            if (!kaynak.KaydedilecekMiMi)
+            {
+                return;
+            }
+            KayitliSohbet kayit = KayitOlustur(kaynak);
+            kaynak.KayitId = kayit.Id;
+            if (!SohbetDeposu.Kaydet(kayit) && !kaydetmeUyarisiGosterildi)
+            {
+                kaydetmeUyarisiGosterildi = true;
+                MessageBox.Show("Sohbet dosyaya kaydedilemedi. Diskte yer kalmamış ya da klasöre yazma izni yok olabilir.", "Sohbeti kaydet",
+                    MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            }
+            SonSohbetleriYenile();
+        }
+
+        private void SohbetiAc(KayitliSohbet kayit)
+        {
+            istekIptali?.Cancel();
+            if (!string.IsNullOrWhiteSpace(kayit.RolAdi))
+            {
+                aktifRol = RolListesi.Bul(kayit.RolAdi, ayarlar.OzelTalimat);
+                ayarlar.Rol = aktifRol.Ad;
+                AyarDeposu.Kaydet(ayarlar);
+                RolGoster();
+            }
+            konusma = new Konusma
+            {
+                SistemTalimati = aktifRol.Talimat,
+                KayitId = kayit.Id,
+                Olusturma = kayit.Olusturma,
+                Mesajlar = new List<SohbetMesaji>(kayit.Mesajlar)
+            };
+            sohbetAkisi.Temizle();
+            foreach (SohbetMesaji mesaj in kayit.Mesajlar)
+            {
+                sohbetAkisi.Ekle(mesaj.Rol, mesaj.Icerik);
+            }
+            mesajKutusu.Metin = "";
+            SayfaGoster(navSohbet);
+            SohbetModunaGec(true);
+            sohbetAkisi.EnAltaKaydir();
+            SonSohbetleriYenile();
+            mesajKutusu.Odaklan();
+        }
+
+        private void SohbetiAcId(string id)
+        {
+            KayitliSohbet kayit = SohbetDeposu.Bul(id);
+            if (kayit == null)
+            {
+                MessageBox.Show("Bu sohbetin dosyası bulunamadı ya da okunamadı.", "Sohbeti aç", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                SonSohbetleriYenile();
+                return;
+            }
+            SohbetiAc(kayit);
+        }
+
+        private void SonSohbetleriYenile()
+        {
+            List<KayitliSohbet> liste = SohbetDeposu.Listele();
+            pnlSonSohbetler.SuspendLayout();
+            foreach (NavOgesi eski in pnlSonSohbetler.Controls.OfType<NavOgesi>().ToList())
+            {
+                pnlSonSohbetler.Controls.Remove(eski);
+                eski.Dispose();
+            }
+            lblSonSohbetYok.Visible = liste.Count == 0;
+            foreach (KayitliSohbet kayit in liste.Take(EnFazlaSonSohbet))
+            {
+                NavOgesi oge = new NavOgesi();
+                oge.Ikon = "\uE8BD";
+                oge.Text = kayit.Baslik;
+                oge.Tag = kayit.Id;
+                oge.Secili = kayit.Id == konusma.KayitId;
+                oge.Size = new Size(Tema.Olcekle(this, 236), Tema.Olcekle(this, 36));
+                oge.Margin = new Padding(0, 0, 0, Tema.Olcekle(this, 2));
+                oge.Click += SonSohbet_Click;
+                ipucu.SetToolTip(oge, kayit.Baslik);
+                pnlSonSohbetler.Controls.Add(oge);
+            }
+            pnlSonSohbetler.ResumeLayout();
+        }
+
+        private void SonSohbet_Click(object sender, EventArgs e)
+        {
+            string id = (string)((NavOgesi)sender).Tag;
+            BeginInvoke(new Action(() => SohbetiAcId(id)));
         }
 
         private void DurumuAyarla(BaglantiDurumu durum, string baslik, string aciklama, string buton)
