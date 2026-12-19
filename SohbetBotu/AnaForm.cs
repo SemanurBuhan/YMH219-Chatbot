@@ -20,6 +20,9 @@ namespace SohbetBotu
         private const int EnFazlaDosyaKarakteri = 12000;
         private readonly ChatServisi servis = new ChatServisi();
         private readonly List<RolKarti> kutuphaneKartlari = new List<RolKarti>();
+        private readonly System.Windows.Forms.Timer kenarZamanlayici = new System.Windows.Forms.Timer();
+        private const int GenisKenar = 260;
+        private const int DarKenar = 68;
         private Ayarlar ayarlar;
         private AsistanRolu aktifRol;
         private List<OllamaModeli> modeller = new List<OllamaModeli>();
@@ -40,6 +43,9 @@ namespace SohbetBotu
             ArayuzuHazirla();
             KutuphaneyiOlustur();
             RolGoster();
+            KenarDurumunuUygula(ayarlar.KenarDar);
+            kenarZamanlayici.Interval = 12;
+            kenarZamanlayici.Tick += KenarZamanlayici_Tick;
             pnlAna.Resize += (s, e) => YerlesimiGuncelle();
             pnlKutuphane.Resize += (s, e) => KutuphaneYerlesimi();
             YerlesimiGuncelle();
@@ -55,6 +61,8 @@ namespace SohbetBotu
             mesajKutusu.EkleTiklandi += (s, e) => DosyaEkle();
             mesajKutusu.MikrofonTiklandi += (s, e) => SesleYaz();
             btnModel.Click += (s, e) => ModelMenusunuGoster();
+            btnDaralt.Click += (s, e) => KenarCubugunuDegistir();
+            btnDurum.Click += async (s, e) => await BaglantiyiKontrolEtAsync();
             btnAyarlar.Click += (s, e) => AyarlariAc(false);
             kartDers.Click += (s, e) => RolIleBasla(RolListesi.Ders);
             kartKod.Click += (s, e) => RolIleBasla(RolListesi.Kod);
@@ -82,7 +90,6 @@ namespace SohbetBotu
             lblKarsilama.Font = Tema.BaslikYazisi(21f);
             lblKutuphaneBaslik.Font = Tema.BaslikYazisi(20f);
             mesajKutusu.IpuclariniAyarla(ipucu);
-            ipucu.SetToolTip(btnDaralt, "Kenar çubuğunu daralt");
             ipucu.SetToolTip(btnModel, "Kullanılacak modeli seç");
             ipucu.SetToolTip(btnAyarlar, "Ollama adresi, sistem talimatı ve diğer ayarlar");
             ipucu.SetToolTip(btnDisaAktar, "Sohbeti dosyaya kaydet");
@@ -110,19 +117,14 @@ namespace SohbetBotu
 
         private async Task BaglantiyiKontrolEtAsync()
         {
-            kartDurum.Durum = BaglantiDurumu.Kontrol;
-            kartDurum.Text = "Ollama bağlantısı";
-            kartDurum.Aciklama = "Kontrol ediliyor...";
+            DurumuAyarla(BaglantiDurumu.Kontrol, "Ollama bağlantısı", "Kontrol ediliyor...", kartDurum.ButonYazisi);
             try
             {
                 modeller = await servis.ModelleriGetirAsync(CancellationToken.None);
                 if (modeller.Count == 0)
                 {
                     aktifModel = null;
-                    kartDurum.Durum = BaglantiDurumu.Kapali;
-                    kartDurum.Text = "Model yok";
-                    kartDurum.Aciklama = "Ollama açık ama model yok. PowerShell'de: ollama pull " + TercihEdilenModel;
-                    kartDurum.ButonYazisi = "Yeniden dene";
+                    DurumuAyarla(BaglantiDurumu.Kapali, "Model yok", "Ollama açık ama model yok. PowerShell'de: ollama pull " + TercihEdilenModel, "Yeniden dene");
                 }
                 else
                 {
@@ -130,18 +132,12 @@ namespace SohbetBotu
                         modeller.FirstOrDefault(m => m.Ad == ayarlar.Model) ??
                         modeller.FirstOrDefault(m => m.Ad == TercihEdilenModel) ?? modeller[0];
                     aktifModel = secilen.Ad;
-                    kartDurum.Durum = BaglantiDurumu.Bagli;
-                    kartDurum.Text = "Ollama bağlı";
-                    kartDurum.Aciklama = modeller.Count + " model yüklü · yerel ve ücretsiz";
-                    kartDurum.ButonYazisi = "Yenile";
+                    DurumuAyarla(BaglantiDurumu.Bagli, "Ollama bağlı", modeller.Count + " model yüklü · yerel ve ücretsiz", "Yenile");
                 }
             }
             catch (SohbetHatasi)
             {
-                kartDurum.Durum = BaglantiDurumu.Kapali;
-                kartDurum.Text = "Ollama kapalı";
-                kartDurum.Aciklama = "Ollama uygulamasını açıp yeniden bağlan.";
-                kartDurum.ButonYazisi = "Yeniden bağlan";
+                DurumuAyarla(BaglantiDurumu.Kapali, "Ollama kapalı", "Ollama uygulamasını açıp yeniden bağlan.", "Yeniden bağlan");
             }
             btnModel.Text = aktifModel ?? "Model seçilmedi";
             btnModel.Width = btnModel.IstenenGenislik();
@@ -219,10 +215,7 @@ namespace SohbetBotu
                 sohbetAkisi.Yenile(cevap);
                 if (ex.Tur == SohbetHataTuru.BaglantiYok)
                 {
-                    kartDurum.Durum = BaglantiDurumu.Kapali;
-                    kartDurum.Text = "Ollama kapalı";
-                    kartDurum.Aciklama = "Ollama uygulamasını açıp yeniden bağlan.";
-                    kartDurum.ButonYazisi = "Yeniden bağlan";
+                    DurumuAyarla(BaglantiDurumu.Kapali, "Ollama kapalı", "Ollama uygulamasını açıp yeniden bağlan.", "Yeniden bağlan");
                 }
             }
             finally
@@ -256,6 +249,84 @@ namespace SohbetBotu
             mesajKutusu.Metin = "";
             SohbetModunaGec(false);
             mesajKutusu.Odaklan();
+        }
+
+        private void DurumuAyarla(BaglantiDurumu durum, string baslik, string aciklama, string buton)
+        {
+            kartDurum.Durum = durum;
+            kartDurum.Text = baslik;
+            kartDurum.Aciklama = aciklama;
+            kartDurum.ButonYazisi = buton;
+            btnDurum.IkonRengi = durum == BaglantiDurumu.Bagli ? Tema.Basari : durum == BaglantiDurumu.Kapali ? Tema.Tehlike : Tema.Uyari;
+            btnDurum.AccessibleName = baslik;
+            ipucu.SetToolTip(btnDurum, baslik + "\n" + aciklama + "\nTıklayınca bağlantı yeniden kontrol edilir.");
+        }
+
+        private void KenarCubugunuDegistir()
+        {
+            ayarlar.KenarDar = !ayarlar.KenarDar;
+            AyarDeposu.Kaydet(ayarlar);
+            if (ayarlar.KenarDar)
+            {
+                KenarElemanlariniYerlestir(true);
+            }
+            kenarZamanlayici.Start();
+        }
+
+        private void KenarZamanlayici_Tick(object sender, EventArgs e)
+        {
+            int hedef = Tema.Olcekle(this, ayarlar.KenarDar ? DarKenar : GenisKenar);
+            int adim = Tema.Olcekle(this, 32);
+            int yeni = pnlKenar.Width < hedef ? Math.Min(hedef, pnlKenar.Width + adim) : Math.Max(hedef, pnlKenar.Width - adim);
+            pnlKenar.Width = yeni;
+            if (yeni == hedef)
+            {
+                kenarZamanlayici.Stop();
+                KenarElemanlariniYerlestir(ayarlar.KenarDar);
+            }
+        }
+
+        private void KenarDurumunuUygula(bool dar)
+        {
+            pnlKenar.Width = Tema.Olcekle(this, dar ? DarKenar : GenisKenar);
+            KenarElemanlariniYerlestir(dar);
+        }
+
+        private void KenarElemanlariniYerlestir(bool dar)
+        {
+            Func<int, int> o = deger => Tema.Olcekle(this, deger);
+            pnlKenar.SuspendLayout();
+            logo.Text = dar ? "" : "divcap";
+            logo.AccessibleName = "divcap";
+            logo.SetBounds(o(dar ? 18 : 16), o(16), o(dar ? 34 : 170), o(36));
+            btnDaralt.SetBounds(o(dar ? 18 : 214), o(dar ? 60 : 18), o(32), o(32));
+            btnDaralt.Ikon = dar ? "\uE89F" : "\uE8A0";
+            btnDaralt.AccessibleName = dar ? "Kenar çubuğunu genişlet" : "Kenar çubuğunu daralt";
+            ipucu.SetToolTip(btnDaralt, btnDaralt.AccessibleName);
+
+            btnYeniSohbet.Text = dar ? "" : "Yeni Sohbet";
+            btnYeniSohbet.AccessibleName = "Yeni Sohbet";
+            btnYeniSohbet.SolaYasla = !dar;
+            btnYeniSohbet.SetBounds(o(12), o(dar ? 104 : 68), o(dar ? 44 : 236), o(40));
+            ipucu.SetToolTip(btnYeniSohbet, dar ? "Yeni Sohbet" : null);
+
+            int navY = dar ? 160 : 146;
+            foreach (NavOgesi nav in new[] { navSohbet, navArsiv, navKutuphane })
+            {
+                nav.SadeceIkon = dar;
+                nav.SetBounds(o(12), o(navY), o(dar ? 44 : 236), o(38));
+                ipucu.SetToolTip(nav, dar ? nav.Text : null);
+                navY += 40;
+            }
+            pnlAyirici.SetBounds(o(16), o(dar ? 290 : 276), o(dar ? 36 : 228), 1);
+
+            lblOzellikler.Visible = !dar;
+            lblSonSohbetler.Visible = !dar;
+            pnlSonSohbetler.Visible = !dar;
+            kartDurum.Visible = !dar;
+            btnDurum.Visible = dar;
+            pnlKenar.ResumeLayout();
+            YerlesimiGuncelle();
         }
 
         private void RolGoster()
@@ -592,6 +663,9 @@ namespace SohbetBotu
 
             if (sohbetModu)
             {
+                icerik = Math.Min(Tema.Olcekle(this, ayarlar.KenarDar ? 1100 : 940), genislik - Tema.Olcekle(this, 96));
+                x = (genislik - icerik) / 2;
+                sohbetAkisi.SutunGenisligi = icerik;
                 int altY = yukseklik - pay - mesajKutusu.Height;
                 mesajKutusu.SetBounds(x, altY, icerik, mesajKutusu.Height);
                 int ustY = btnModel.Bottom + Tema.Olcekle(this, 8);

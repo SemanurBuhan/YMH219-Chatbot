@@ -12,7 +12,6 @@ namespace SohbetBotu.Kontroller
 {
     public class SohbetAkisi : Control
     {
-        private const int EnFazlaSutun = 760;
         private static readonly Regex Kelimeler = new Regex(@"\S+|\s+");
         private readonly List<MesajGorunumu> mesajlar = new List<MesajGorunumu>();
         private readonly Dictionary<Font, Dictionary<string, int>> olculer = new Dictionary<Font, Dictionary<string, int>>();
@@ -26,6 +25,7 @@ namespace SohbetBotu.Kontroller
         private int surukBaslangicY;
         private int surukBaslangicKaydirma;
         private bool tutamacUzerinde;
+        private int sutunGenisligi = 760;
 
         public event EventHandler<MesajGorunumu> TekrarDeneIstendi;
 
@@ -45,6 +45,26 @@ namespace SohbetBotu.Kontroller
             menu.Renderer = new KoyuMenuCizici();
             menu.Font = Tema.Yazi(9.75f);
             menu.Items.Add("Mesajı kopyala", null, (s, e) => MesajiKopyala(sagTiklanan));
+        }
+
+        [System.ComponentModel.DefaultValue(760)]
+        public int SutunGenisligi
+        {
+            get { return sutunGenisligi; }
+            set
+            {
+                if (sutunGenisligi == value)
+                {
+                    return;
+                }
+                bool altta = AltaYakin();
+                sutunGenisligi = value;
+                foreach (MesajGorunumu mesaj in mesajlar)
+                {
+                    mesaj.Gecersiz = true;
+                }
+                YerlesimiYenile(altta);
+            }
         }
 
         public IReadOnlyList<MesajGorunumu> Mesajlar
@@ -110,9 +130,12 @@ namespace SohbetBotu.Kontroller
                 return;
             }
             int y = Tema.Olcekle(this, 18);
+            int sutunX;
+            int sutunGenislik;
+            Sutun(out sutunX, out sutunGenislik);
             foreach (MesajGorunumu mesaj in mesajlar)
             {
-                if (mesaj.Gecersiz || mesaj.YerlesimGenisligi != Width)
+                if (mesaj.Gecersiz || mesaj.YerlesimGenisligi != sutunGenislik)
                 {
                     MesajiYerlestir(mesaj);
                 }
@@ -135,7 +158,7 @@ namespace SohbetBotu.Kontroller
 
         private void Sutun(out int x, out int genislik)
         {
-            genislik = Math.Min(Tema.Olcekle(this, EnFazlaSutun), Width - Tema.Olcekle(this, 56));
+            genislik = Math.Min(sutunGenisligi, Width - Tema.Olcekle(this, 56));
             x = (Width - genislik) / 2;
         }
 
@@ -146,12 +169,13 @@ namespace SohbetBotu.Kontroller
             List<KopyaAlani> eskiKopyalar = mesaj.KopyaAlanlari.ToList();
             mesaj.KopyaAlanlari.Clear();
             mesaj.TekrarAlani = Rectangle.Empty;
-            mesaj.YerlesimGenisligi = Width;
             mesaj.Gecersiz = false;
 
             int sutunX;
             int sutunGenislik;
             Sutun(out sutunX, out sutunGenislik);
+            sutunX = 0;
+            mesaj.YerlesimGenisligi = sutunGenislik;
 
             if (mesaj.Rol == MesajRolu.Kullanici)
             {
@@ -373,7 +397,7 @@ namespace SohbetBotu.Kontroller
                 mesaj.Ogeler.Add(new CizimOgesi
                 {
                     Tur = CizimTuru.Yazi,
-                    Alan = new Rectangle(kopya.Alan.Right + Tema.Olcekle(this, 6), y, Width, yukseklik),
+                    Alan = new Rectangle(kopya.Alan.Right + Tema.Olcekle(this, 6), y, Math.Max(0, mesaj.YerlesimGenisligi - kopya.Alan.Right), yukseklik),
                     Metin = mesaj.Bilgi,
                     Yazi = Tema.Yazi(8.5f),
                     Renk = Tema.MetinSoluk
@@ -545,6 +569,9 @@ namespace SohbetBotu.Kontroller
             Graphics g = e.Graphics;
             Tema.Yumusat(g);
             float isik = 0.5f + 0.5f * (float)Math.Sin(evre);
+            int sutunX;
+            int sutunGenislik;
+            Sutun(out sutunX, out sutunGenislik);
 
             foreach (MesajGorunumu mesaj in mesajlar)
             {
@@ -557,7 +584,7 @@ namespace SohbetBotu.Kontroller
                 if (!mesaj.AvatarAlani.IsEmpty)
                 {
                     Rectangle avatar = mesaj.AvatarAlani;
-                    avatar.Offset(0, ustY);
+                    avatar.Offset(sutunX, ustY);
                     bool canli = mesaj.Durum == MesajDurumu.Bekliyor || mesaj.Durum == MesajDurumu.Yaziliyor;
                     Kure.Ciz(g, avatar, canli ? 0.5f + 0.5f * isik : 0.35f);
                 }
@@ -565,27 +592,27 @@ namespace SohbetBotu.Kontroller
                 foreach (CizimOgesi oge in mesaj.Ogeler)
                 {
                     Rectangle alan = oge.Alan;
-                    alan.Offset(0, ustY);
+                    alan.Offset(sutunX, ustY);
                     OgeCiz(g, oge, alan);
                 }
 
                 foreach (KopyaAlani kopya in mesaj.KopyaAlanlari)
                 {
                     Rectangle alan = kopya.Alan;
-                    alan.Offset(0, ustY);
+                    alan.Offset(sutunX, ustY);
                     KopyaButonuCiz(g, kopya, alan);
                 }
 
                 if (!mesaj.TekrarAlani.IsEmpty)
                 {
                     Rectangle alan = mesaj.TekrarAlani;
-                    alan.Offset(0, ustY);
+                    alan.Offset(sutunX, ustY);
                     HapCiz(g, alan, "", "Tekrar dene", Color.FromArgb(70, 30, 38), Tema.MetinBirincil);
                 }
 
                 if (mesaj.Durum == MesajDurumu.Bekliyor || mesaj.Durum == MesajDurumu.Yaziliyor)
                 {
-                    NoktalariCiz(g, new Point(mesaj.NoktaKonumu.X, mesaj.NoktaKonumu.Y + ustY));
+                    NoktalariCiz(g, new Point(mesaj.NoktaKonumu.X + sutunX, mesaj.NoktaKonumu.Y + ustY));
                 }
             }
 
@@ -862,7 +889,10 @@ namespace SohbetBotu.Kontroller
             {
                 return null;
             }
-            Point yerel = new Point(konum.X, konum.Y + kaydirma - mesaj.Y);
+            int sutunX;
+            int sutunGenislik;
+            Sutun(out sutunX, out sutunGenislik);
+            Point yerel = new Point(konum.X - sutunX, konum.Y + kaydirma - mesaj.Y);
             foreach (KopyaAlani kopya in mesaj.KopyaAlanlari)
             {
                 if (kopya.Alan.Contains(yerel))

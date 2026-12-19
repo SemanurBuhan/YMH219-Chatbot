@@ -34,6 +34,7 @@ namespace SohbetBotu
             this.lblSonSohbetler = new System.Windows.Forms.Label();
             this.pnlSonSohbetler = new System.Windows.Forms.FlowLayoutPanel();
             this.lblSonSohbetYok = new System.Windows.Forms.Label();
+            this.btnDurum = new SohbetBotu.Kontroller.YuvarlakButon();
             this.kartDurum = new SohbetBotu.Kontroller.DurumKarti();
             this.btnModel = new SohbetBotu.Kontroller.KoyuButon();
             this.btnAyarlar = new SohbetBotu.Kontroller.KoyuButon();
@@ -123,6 +124,7 @@ namespace SohbetBotu
             this.pnlKenar.Controls.Add(this.pnlAyirici);
             this.pnlKenar.Controls.Add(this.lblSonSohbetler);
             this.pnlKenar.Controls.Add(this.pnlSonSohbetler);
+            this.pnlKenar.Controls.Add(this.btnDurum);
             this.pnlKenar.Controls.Add(this.kartDurum);
             this.logo.Font = new System.Drawing.Font("Segoe UI Semibold", 13F);
             this.logo.Location = new System.Drawing.Point(16, 16);
@@ -213,6 +215,16 @@ namespace SohbetBotu
             this.lblSonSohbetYok.Size = new System.Drawing.Size(230, 40);
             this.lblSonSohbetYok.TabIndex = 0;
             this.lblSonSohbetYok.Text = "Kaydettiğin sohbetler burada görünecek.";
+            this.btnDurum.Anchor = System.Windows.Forms.AnchorStyles.Bottom | System.Windows.Forms.AnchorStyles.Left;
+            this.btnDurum.Dolgu = System.Drawing.Color.FromArgb(28, 26, 30);
+            this.btnDurum.Ikon = "\uE703";
+            this.btnDurum.IkonBoyutu = 10.5F;
+            this.btnDurum.IkonRengi = System.Drawing.Color.FromArgb(251, 191, 36);
+            this.btnDurum.Location = new System.Drawing.Point(14, 706);
+            this.btnDurum.Name = "btnDurum";
+            this.btnDurum.Size = new System.Drawing.Size(40, 40);
+            this.btnDurum.TabIndex = 11;
+            this.btnDurum.Visible = false;
             this.kartDurum.Aciklama = "Ollama kontrol ediliyor...";
             this.kartDurum.Anchor = System.Windows.Forms.AnchorStyles.Bottom | System.Windows.Forms.AnchorStyles.Left;
             this.kartDurum.Font = new System.Drawing.Font("Segoe UI Semibold", 10F);
@@ -389,6 +401,7 @@ namespace SohbetBotu
         private System.Windows.Forms.Label lblSonSohbetler;
         private System.Windows.Forms.FlowLayoutPanel pnlSonSohbetler;
         private System.Windows.Forms.Label lblSonSohbetYok;
+        private SohbetBotu.Kontroller.YuvarlakButon btnDurum;
         private SohbetBotu.Kontroller.DurumKarti kartDurum;
         private SohbetBotu.Kontroller.KoyuButon btnModel;
         private SohbetBotu.Kontroller.KoyuButon btnAyarlar;

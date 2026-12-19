@@ -16,6 +16,7 @@ namespace SohbetBotu.Modeller
         public string OzelTalimat { get; set; } = "";
         public double Sicaklik { get; set; } = DengeliSicaklik;
         public int BaglamSiniri { get; set; } = NormalHafiza;
+        public bool KenarDar { get; set; }
 
         public string YanitTarzi
         {
