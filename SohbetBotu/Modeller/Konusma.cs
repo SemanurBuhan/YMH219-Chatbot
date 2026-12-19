@@ -20,6 +20,7 @@ namespace SohbetBotu.Modeller
         public List<SohbetMesaji> Mesajlar { get; set; }
         public string SistemTalimati { get; set; }
         public string KayitId { get; set; }
+        public bool Silindi { get; set; }
         public DateTime Olusturma { get; set; }
 
         public bool KaydedilecekMiMi

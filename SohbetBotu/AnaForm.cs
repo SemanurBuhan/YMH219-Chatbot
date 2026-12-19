@@ -51,6 +51,7 @@ namespace SohbetBotu
             kenarZamanlayici.Tick += KenarZamanlayici_Tick;
             pnlAna.Resize += (s, e) => YerlesimiGuncelle();
             pnlKutuphane.Resize += (s, e) => KutuphaneYerlesimi();
+            pnlArsiv.Resize += (s, e) => ArsivYerlesimi();
             YerlesimiGuncelle();
 
             Shown += async (s, e) => await BaglantiyiKontrolEtAsync();
@@ -72,6 +73,12 @@ namespace SohbetBotu
             kartIngilizce.Click += (s, e) => RolIleBasla(RolListesi.Ingilizce);
             navSohbet.Click += (s, e) => SayfaGoster(navSohbet);
             navKutuphane.Click += (s, e) => SayfaGoster(navKutuphane);
+            navArsiv.Click += (s, e) => SayfaGoster(navArsiv);
+            sohbetListesi.SohbetAcildi += (s, kayit) => SohbetiAc(kayit);
+            sohbetListesi.SilIstendi += (s, kayit) => SohbetiSil(kayit);
+            sohbetListesi.DisaAktarIstendi += (s, kayit) => DisaAktarDialogu(kayit);
+            btnIceAktar.Click += (s, e) => SohbetIceAktar();
+            btnTumunuSil.Click += (s, e) => TumSohbetleriSil();
         }
 
         protected override void OnHandleCreated(EventArgs e)
@@ -110,6 +117,10 @@ namespace SohbetBotu
                 cip.Width = cip.IstenenGenislik();
             }
             btnModel.Width = btnModel.IstenenGenislik();
+            btnIceAktar.Width = btnIceAktar.IstenenGenislik();
+            btnTumunuSil.Width = btnTumunuSil.IstenenGenislik();
+            ipucu.SetToolTip(btnIceAktar, "Daha önce dışa aktardığın bir sohbet dosyasını (.json) arşive ekle");
+            ipucu.SetToolTip(btnTumunuSil, "Kayıtlı bütün sohbetleri sil");
         }
 
         private void BaslangicMetniYaz(string metin)
@@ -276,7 +287,7 @@ namespace SohbetBotu
 
         private void SohbetiKaydet(Konusma kaynak)
         {
-            if (!kaynak.KaydedilecekMiMi)
+            if (!kaynak.KaydedilecekMiMi || kaynak.Silindi)
             {
                 return;
             }
@@ -538,17 +549,157 @@ namespace SohbetBotu
         private void SayfaGoster(NavOgesi sayfa)
         {
             navSohbet.Secili = sayfa == navSohbet;
+            navArsiv.Secili = sayfa == navArsiv;
             navKutuphane.Secili = sayfa == navKutuphane;
             pnlAna.Visible = sayfa == navSohbet;
+            pnlArsiv.Visible = sayfa == navArsiv;
             pnlKutuphane.Visible = sayfa == navKutuphane;
             if (sayfa == navKutuphane)
             {
                 KutuphaneYerlesimi();
             }
+            else if (sayfa == navArsiv)
+            {
+                ArsivListesiniYenile();
+                ArsivYerlesimi();
+            }
             else
             {
                 mesajKutusu.Odaklan();
             }
+        }
+
+        private void ArsivYerlesimi()
+        {
+            int genislik = pnlArsiv.ClientSize.Width;
+            int yukseklik = pnlArsiv.ClientSize.Height;
+            int icerik = Math.Min(Tema.Olcekle(this, IcerikGenisligi), genislik - Tema.Olcekle(this, 96));
+            int x = (genislik - icerik) / 2;
+            lblArsivBaslik.Left = x;
+            lblArsivAlt.SetBounds(x, lblArsivAlt.Top, icerik, lblArsivAlt.Height);
+            int butonY = lblArsivBaslik.Top + Tema.Olcekle(this, 6);
+            btnTumunuSil.Location = new Point(x + icerik - btnTumunuSil.Width, butonY);
+            btnIceAktar.Location = new Point(btnTumunuSil.Left - Tema.Olcekle(this, 8) - btnIceAktar.Width, butonY);
+            int ust = lblArsivAlt.Bottom + Tema.Olcekle(this, 22);
+            sohbetListesi.SetBounds(x, ust, icerik, Math.Max(0, yukseklik - ust - Tema.Olcekle(this, 24)));
+        }
+
+        private void ArsivListesiniYenile()
+        {
+            List<KayitliSohbet> liste = SohbetDeposu.Listele();
+            sohbetListesi.BosYazisi = "Henüz kaydedilmiş sohbet yok. Bir sohbet başlattığında burada görünecek.";
+            sohbetListesi.Doldur(liste);
+            btnTumunuSil.Enabled = liste.Count > 0;
+        }
+
+        private void SohbetiSil(KayitliSohbet kayit)
+        {
+            DialogResult sonuc = MessageBox.Show("\"" + kayit.Baslik + "\" sohbeti silinsin mi? Bu işlem geri alınamaz.", "Sohbeti sil",
+                MessageBoxButtons.YesNo, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2);
+            if (sonuc != DialogResult.Yes)
+            {
+                return;
+            }
+            if (!SohbetDeposu.Sil(kayit.Id))
+            {
+                MessageBox.Show("Sohbet dosyası silinemedi.", "Sohbeti sil", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            }
+            if (konusma.KayitId == kayit.Id)
+            {
+                konusma.Silindi = true;
+                YeniSohbet();
+            }
+            ArsivListesiniYenile();
+            SonSohbetleriYenile();
+        }
+
+        private void TumSohbetleriSil()
+        {
+            DialogResult sonuc = MessageBox.Show("Kayıtlı bütün sohbetler silinsin mi? Bu işlem geri alınamaz.", "Tümünü sil",
+                MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2);
+            if (sonuc != DialogResult.Yes)
+            {
+                return;
+            }
+            SohbetDeposu.TumunuSil();
+            if (konusma.KayitId != null)
+            {
+                konusma.Silindi = true;
+                YeniSohbet();
+            }
+            ArsivListesiniYenile();
+            SonSohbetleriYenile();
+        }
+
+        private void SohbetIceAktar()
+        {
+            using (OpenFileDialog dialog = new OpenFileDialog())
+            {
+                dialog.Title = "İçe aktarılacak sohbet dosyasını seç";
+                dialog.Filter = "Sohbet dosyası (*.json)|*.json|Tüm dosyalar|*.*";
+                if (dialog.ShowDialog(this) != DialogResult.OK)
+                {
+                    return;
+                }
+                try
+                {
+                    KayitliSohbet kayit = SohbetDeposu.IceAktar(dialog.FileName);
+                    if (kayit.Mesajlar.Count == 0)
+                    {
+                        MessageBox.Show("Bu dosyada hiç mesaj yok.", "İçe aktar", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                        return;
+                    }
+                    if (!SohbetDeposu.Kaydet(kayit))
+                    {
+                        MessageBox.Show("Sohbet arşive kaydedilemedi.", "İçe aktar", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                        return;
+                    }
+                }
+                catch (Exception ex) when (ex is InvalidDataException || ex is IOException || ex is UnauthorizedAccessException)
+                {
+                    MessageBox.Show("Dosya içe aktarılamadı: " + ex.Message, "İçe aktar", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                    return;
+                }
+                ArsivListesiniYenile();
+                SonSohbetleriYenile();
+            }
+        }
+
+        private void DisaAktarDialogu(KayitliSohbet kayit)
+        {
+            using (SaveFileDialog dialog = new SaveFileDialog())
+            {
+                dialog.Title = "Sohbeti dışa aktar";
+                dialog.Filter = "Markdown dosyası (*.md)|*.md|Metin dosyası (*.txt)|*.txt|JSON dosyası (*.json)|*.json";
+                dialog.FileName = DosyaAdiYap(kayit.Baslik);
+                dialog.AddExtension = true;
+                dialog.DefaultExt = "md";
+                if (dialog.ShowDialog(this) != DialogResult.OK)
+                {
+                    return;
+                }
+                try
+                {
+                    SohbetDeposu.DisaAktar(dialog.FileName, kayit);
+                }
+                catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
+                {
+                    MessageBox.Show("Dosya kaydedilemedi: " + ex.Message, "Dışa aktar", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                    return;
+                }
+                MessageBox.Show("Sohbet kaydedildi:\n" + dialog.FileName, "Dışa aktar", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            }
+        }
+
+        private static string DosyaAdiYap(string baslik)
+        {
+            string ad = baslik ?? "";
+            foreach (char gecersiz in Path.GetInvalidFileNameChars())
+            {
+                ad = ad.Replace(gecersiz, ' ');
+            }
+            ad = ad.Trim().TrimEnd('.');
+            return ad.Length == 0 ? "sohbet" : ad;
         }
 
         private ContextMenuStrip MenuOlustur()
